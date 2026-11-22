@@ -1550,3 +1550,5 @@ h2 {
 .score-card .score-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .score-card .score-tag { flex: none; padding: 2px 6px; border: 1px solid currentColor; border-radius: 3px; font-style: normal; font-size: 9px; line-height: 1.4; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
 .score-card .score-tag.azure { color: var(--accent); }
+
+.autoplay-screen { cursor: pointer; }

@@ -82,6 +82,8 @@ const ui = {
   aiStatusTopbar: $("#ai-status-topbar"),
   modelIndicatorTopbar: $("#model-indicator-topbar"),
   lockScreen: $("#app-lock-screen"),
+  autoplayScreen: $("#autoplay-screen"),
+  autoplayStart: $("#autoplay-start"),
   lockForm: $("#lock-form"),
   lockInput: $("#lock-input"),
   lockTogglePwd: $("#lock-toggle-pwd"),
@@ -1153,7 +1155,7 @@ function renderFullPlaybackButtons() {
   ui.playLibrary.setAttribute("aria-pressed", String(playing && state.playLibrary));
 }
 
-function startFullPlayback(continuousLibrary = false) {
+function startFullPlayback(continuousLibrary = false, { quietFailure = false } = {}) {
   cancelPracticePlayback();
   state.playFullTrack = true;
   state.playLibrary = continuousLibrary;
@@ -1161,12 +1163,14 @@ function startFullPlayback(continuousLibrary = false) {
   ui.audio.playbackRate = state.rate;
   if (ui.audio.ended) ui.audio.currentTime = 0;
   cancelAnimationFrame(playbackLoopId);
-  ui.audio.play().then(() => {
+  return ui.audio.play().then(() => {
     if (generation === state.playbackGeneration) renderFullPlaybackButtons();
+    return true;
   }).catch(() => {
-    if (generation !== state.playbackGeneration) return;
+    if (generation !== state.playbackGeneration) return false;
     cancelPracticePlayback();
-    toast("The audio could not start. Press play to try again.");
+    if (!quietFailure) toast("The audio could not start. Press play to try again.");
+    return false;
   });
 }
 
@@ -2402,5 +2406,109 @@ renderTranslationVisibility();
 updateJumpLabels();
 initSelectionTooltip();
 initLockScreen();
-loadLibrary();
+const libraryReady = loadLibrary();
 loadStatus();
+initResumePoint();
+void autoplayFromLink();
+
+// Remember where Play Full was so an ?autoplay=1 link can resume there.
+const RESUME_KEY = "kage-resume-point";
+
+function initResumePoint() {
+  let lastSaved = 0;
+  const save = (force) => {
+    if (!state.playFullTrack || !state.source || state.source.file) return;
+    const now = Date.now();
+    if (!force && now - lastSaved < 5000) return;
+    lastSaved = now;
+    localStorage.setItem(RESUME_KEY, JSON.stringify({ name: state.source.name, time: ui.audio.currentTime }));
+  };
+  ui.audio.addEventListener("timeupdate", () => save(false));
+  ui.audio.addEventListener("pause", () => save(true));
+  window.addEventListener("pagehide", () => save(true));
+}
+
+function readResumePoint() {
+  try { return JSON.parse(localStorage.getItem(RESUME_KEY)) || null; } catch { return null; }
+}
+
+// Opening the page with ?autoplay=1 (for example from an NFC Shortcut) starts
+// Play Full from the saved resume point. Browsers that block sound without a
+// tap get a single "Start listening" screen instead.
+//
+// scripts/kage-tap.sh adds &tap=N&seq=ID when the tag is tapped repeatedly:
+// tap 1 resumes, tap N plays the episode N-1 after the one tap 1 resumed.
+// Counting from the sequence's first episode keeps quick taps correct even when
+// a reload lands before the previous page saved its new episode.
+const TAP_KEY = "kage-tap-sequence";
+
+async function autoplayFromLink() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("autoplay")) return;
+  const series = (url.searchParams.get("series") || "").trim().toLowerCase();
+  const tapCount = Math.max(1, Math.min(999, parseInt(url.searchParams.get("tap"), 10) || 1));
+  const tapSequence = url.searchParams.get("seq") || "";
+  for (const key of ["autoplay", "series", "tap", "seq"]) url.searchParams.delete(key);
+  history.replaceState(null, "", url);
+
+  await libraryReady;
+  // ?series=The Promised Neverland plays that series regardless of the saved default.
+  const match = series && [...new Set(state.library.map(getLibraryCategory))].find(name => name.toLowerCase() === series);
+  if (match && match !== state.libraryCategory) {
+    state.libraryCategory = match;
+    ui.libraryCategory.value = match;
+    renderLibraryTracks();
+  }
+  const playlist = getVisibleLibrary();
+  if (!playlist.length) return toast("Choose a series with audio first.");
+  const resume = readResumePoint();
+  let base = playlist.find(item => item.name === resume?.name) || playlist[0];
+  if (tapSequence) {
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(TAP_KEY)); } catch {}
+    const sameSequence = stored?.seq === tapSequence && stored.category === state.libraryCategory;
+    if (sameSequence) base = playlist.find(item => item.name === stored.name) || base;
+    else localStorage.setItem(TAP_KEY, JSON.stringify({ seq: tapSequence, category: state.libraryCategory, name: base.name }));
+  }
+  const skip = tapCount - 1;
+  const track = playlist[(playlist.indexOf(base) + skip) % playlist.length];
+  const resumeTime = !skip && track.name === resume?.name ? Number(resume.time) || 0 : 0;
+  if (skip) localStorage.setItem(RESUME_KEY, JSON.stringify({ name: track.name, time: 0 }));
+
+  state.libraryPlaylist = [...playlist];
+  if (state.source?.name !== track.name) void setSource(track);
+  // Seek as playback starts: while paused, loading the transcript moves the
+  // audio back to the first clip, so an earlier seek would be lost.
+  const play = (options) => {
+    const seek = () => {
+      if (!state.playFullTrack || state.source?.name !== track.name) return;
+      if (resumeTime > 0 && resumeTime < (ui.audio.duration || Infinity) - 5) ui.audio.currentTime = resumeTime;
+    };
+    const started = startFullPlayback(true, options);
+    if (ui.audio.readyState >= 1) seek();
+    else ui.audio.addEventListener("loadedmetadata", seek, { once: true });
+    return started;
+  };
+
+  const showStartScreen = () => {
+    ui.autoplayScreen.classList.remove("hidden");
+    ui.autoplayStart.focus();
+  };
+  const startFromTap = () => {
+    ui.autoplayScreen.classList.add("hidden");
+    play();
+  };
+  ui.autoplayScreen.addEventListener("click", startFromTap);
+
+  if (isAppLocked()) {
+    // Entering the passcode counts as the tap, so playback starts right after.
+    const onUnlock = () => {
+      if (isAppLocked()) return;
+      ui.lockForm.removeEventListener("submit", onUnlock);
+      play({ quietFailure: true }).then(ok => { if (!ok) showStartScreen(); });
+    };
+    ui.lockForm.addEventListener("submit", onUnlock);
+    return;
+  }
+  if (!(await play({ quietFailure: true }))) showStartScreen();
+}

@@ -538,6 +538,16 @@
       </div>
     </div>
 
+    <!-- Shown when an ?autoplay=1 link opens the page but the browser blocks sound until a tap -->
+    <div id="autoplay-screen" class="lock-screen autoplay-screen hidden" role="dialog" aria-modal="true" aria-labelledby="autoplay-title">
+      <div class="lock-card">
+        <span class="lock-badge" aria-hidden="true"><svg width="24" height="24" fill="currentColor"><use href="#icon-play"/></svg></span>
+        <h2 id="autoplay-title">Ready to listen</h2>
+        <p id="autoplay-description">Your browser needs one tap before it can play sound.</p>
+        <button id="autoplay-start" type="button" class="primary-button lock-submit">Start listening</button>
+      </div>
+    </div>
+
     <div id="toast" class="toast" role="status"></div>
     <script type="module" src="./app.js"></script>
   </body>
