@@ -167,6 +167,8 @@ body.full .line { pointer-events: auto; touch-action: none; cursor: grab; }
 body.full .line.placed, body.full .stage.idle .line.placed { bottom: auto; transition: none; }
 body.full .stage.idle .line { bottom: max(7%, calc(20px + env(safe-area-inset-bottom))); }
 body.full .line.empty { display: none; }
+/* On the cover: the blurred band is the background, so the line has no box of its own. */
+body.full .stage .line.on-cover { bottom: auto; transition: none; background: none; border-radius: 0; padding-top: 2px; padding-bottom: 2px; }
 body.full .japanese { font-size: clamp(22px, 3.4vw, 40px); line-height: 1.9; }
 body.full .chinese { font-size: clamp(15px, 2.1vw, 24px); color: #eef1f5; }
 /* Held upright, the picture is a band across the middle: the line sits just under it. */

@@ -299,7 +299,7 @@
     $('chinese').textContent = cue?.translation || '';
     // A class, not CSS :has(:empty): Safari does not always notice the text arriving.
     $('line').classList.toggle('empty', !cue);
-    if ($('line').classList.contains('placed')) placeLine();
+    if ($('line').classList.contains('placed') || $('line').classList.contains('on-cover')) placeLine();
     const list = $('lines');
     list.querySelector('.current')?.classList.remove('current');
     const item = cue && list.children[index];
@@ -422,10 +422,26 @@
     coverState.height = clamp(Number(coverState.height) || 0.17, 0.04, 1);
     coverState.top = clamp(Number(coverState.top) || 0, 0, 1 - coverState.height);
     const box = picture();
+    let top = coverState.top, height = coverState.height;
+    const holding = holdsLine();
+    if (holding) {
+      // The line sits on the cover. It grows upward when a line needs more room;
+      // the bottom stays where it was put and the saved height is not changed.
+      line.classList.add('on-cover');
+      line.classList.remove('placed');
+      const needed = Math.min(1, (line.offsetHeight + 12) / box.height);
+      if (needed > height) { const bottom = top + height; height = Math.min(needed, bottom); top = bottom - height; }
+    }
     Object.assign(cover.style, { left: `${box.left}px`, width: `${box.width}px`,
-      top: `${box.top + coverState.top * box.height}px`, height: `${coverState.height * box.height}px` });
+      top: `${box.top + top * box.height}px`, height: `${height * box.height}px` });
+    if (holding) {
+      line.style.left = '';
+      line.style.top = `${frame.offsetTop + box.top + (top + height / 2) * box.height - line.offsetHeight / 2}px`;
+    }
   }
-  $('coverToggle').addEventListener('click', () => { coverState.on = !coverState.on; save('kage-cover', coverState); layoutCover(); });
+  // In full screen the cover carries the line, like the Chrome extension: one band, no box inside it.
+  const holdsLine = () => coverState.on && document.body.classList.contains('full');
+  $('coverToggle').addEventListener('click', () => { coverState.on = !coverState.on; save('kage-cover', coverState); layoutCover(); placeLine(); });
   let coverFrom = null;
   draggable(cover, {
     onStart: () => { coverFrom = { ...coverState }; },
@@ -469,6 +485,8 @@
   const line = $('line');
   const lineKey = () => `kage-line-${window.matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape'}`;
   function placeLine() {
+    if (holdsLine()) { layoutCover(); return; }
+    line.classList.remove('on-cover');
     const spot = document.body.classList.contains('full') ? load(lineKey(), null) : null;
     if (!spot || !Number.isFinite(spot.x) || !Number.isFinite(spot.y)) {
       line.classList.remove('placed');
@@ -485,9 +503,12 @@
     onStart: () => {
       const box = line.getBoundingClientRect(), outer = stage.getBoundingClientRect();
       lineFrom = { x: box.left + box.width / 2 - outer.left, y: box.top - outer.top };
+      coverFrom = { ...coverState };
     },
     onMove: (dx, dy) => {
       if (!document.body.classList.contains('full')) return;
+      // On the cover, dragging the line moves the cover with it.
+      if (holdsLine()) { coverState.top = coverFrom.top + dy / picture().height; layoutCover(); return; }
       save(lineKey(), { x: (lineFrom.x + dx) / stage.clientWidth, y: (lineFrom.y + dy) / stage.clientHeight });
       placeLine();
     },
@@ -495,7 +516,8 @@
       if (!document.body.classList.contains('full')) return;
       if (Date.now() - lastLineTap < 350) { try { localStorage.removeItem(lineKey()); } catch { /* Private browsing. */ } placeLine(); lastLineTap = 0; }
       else { lastLineTap = Date.now(); tapPicture(); }
-    }
+    },
+    onEnd: () => { if (holdsLine()) save('kage-cover', coverState); }
   });
   window.addEventListener('resize', placeLine);
 
