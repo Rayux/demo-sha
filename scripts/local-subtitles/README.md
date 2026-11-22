@@ -53,7 +53,11 @@ Use the same cut of the video that Bilibili plays. A constant timing offset can 
 adjusted in the panel; different edits need matching media. Audio extraction preserves
 the media's initial stream delay. Whisper works on 60-second windows with two seconds
 of surrounding context. Words are assigned to windows by their timestamp midpoint to
-reduce cut-off words and duplicate captions at boundaries. This is best-effort speech
+reduce cut-off words and duplicate captions at boundaries. Each 30-second decoding
+pass starts greedy; one that loops on a phrase or has low confidence is retried with
+Whisper's standard temperature fallback instead of being dropped, so a stuck pass no
+longer removes half a minute of dialogue. Songs may occasionally yield rough lyric
+lines as a result. This is best-effort speech
 recognition; captions should still be reviewed. A short Japanese context hint tells
 Whisper that the audio is conversation with multiple speakers, backchannel responses,
 and overlapping speech. It is not diarization or source separation and cannot ensure

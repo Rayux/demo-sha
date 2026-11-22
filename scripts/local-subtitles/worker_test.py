@@ -39,6 +39,11 @@ class TranscriptionContextTests(unittest.TestCase):
         self.assertLess(len(options["initial_prompt"]), 100)
         self.assertTrue(options["word_timestamps"])
         self.assertFalse(options["condition_on_previous_text"])
+        # Greedy first; looping or low-confidence windows are retried instead of lost.
+        self.assertEqual(options["temperature"][0], 0.0)
+        self.assertGreater(len(options["temperature"]), 1)
+        self.assertEqual(options["compression_ratio_threshold"], 2.4)
+        self.assertEqual(options["logprob_threshold"], -1.0)
         self.assertEqual(options["no_speech_threshold"], 0.6)
         self.assertEqual(options["hallucination_silence_threshold"], 2.0)
 

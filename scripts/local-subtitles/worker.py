@@ -39,6 +39,8 @@ CONTEXT_SECONDS = 2
 # bias recognition toward conversation, but cannot separate simultaneous voices
 # or identify speakers. Keep it short to reduce the chance of prompt-like captions.
 CONVERSATION_CONTEXT = "日本語の会話、複数の話者、相づち、発話の重なり"
+# Whisper's standard retry ladder: greedy first, sampling only when a window fails.
+FALLBACK_TEMPERATURES = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 decoder = None
 KANA_TOKEN = re.compile(r'^[ぁ-ゖー]+$')
 HEARD_KANA = re.compile(r'[ぁ-ゖー]+')
@@ -211,10 +213,14 @@ def transcribe_window(samples, model, transcriber=None, word_timestamps=True):
     # MLX applies initial_prompt to the first decoding window of each call. We
     # provide it again for each audio chunk without feeding prior predictions
     # back into decoding, which can cause repetition and timing failures.
+    # Greedy decoding sometimes loops on one phrase for a whole 30 s window; the
+    # chunk loop then drops it for its compression ratio, losing real dialogue.
+    # Whisper's fallback re-decodes only such windows (looping or low
+    # confidence) with a little sampling, so clean windows cost nothing extra.
     return transcriber(
         samples, path_or_hf_repo=str(model), language="ja", task="transcribe",
         initial_prompt=CONVERSATION_CONTEXT,
-        verbose=None, temperature=0.0, condition_on_previous_text=False,
+        verbose=None, temperature=FALLBACK_TEMPERATURES, condition_on_previous_text=False,
         no_speech_threshold=0.6, logprob_threshold=-1.0,
         compression_ratio_threshold=2.4, word_timestamps=word_timestamps,
         **({"hallucination_silence_threshold": 2.0} if word_timestamps else {}),
